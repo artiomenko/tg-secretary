@@ -1,0 +1,86 @@
+# Copy to config.toml (never commit it). Secrets can also come from env vars:
+#   SECRETARY_BOT_TOKEN, SECRETARY_OWNER_ID, SECRETARY_LLM_API_KEY
+
+[telegram]
+token = ""            # from @BotFather; Business Mode must be enabled for the bot
+owner_id = 0          # your numeric Telegram user id (the Premium account that connects the bot)
+
+# Recommended: a local model on this PC (docs/local-models.md). Values below: PolyStrata + Gemma 4.
+[llm]
+base_url = "http://127.0.0.1:8080/v1"   # any OpenAI-compatible endpoint: PolyStrata/Strata/RustingStrata :8080,
+                                        # Ollama :11434/v1, LM Studio :1234/v1, or a cloud service
+api_key = "local"                       # local servers accept any text; cloud services need a real key
+model = "gemma-4-26b-a4b-qat-ud-q4_k_xl"  # copy the id from http://127.0.0.1:8080/v1/models
+temperature = 1
+timeout = 180         # local models: the first answer after a pause can take 30-60 s
+max_retries = 2
+json_mode = true      # endpoint supports response_format={"type":"json_object"}
+tools = true          # endpoint supports tool/function calling
+# Optional server-specific fields added to every request body. For local reasoning models
+# (Gemma 4, Qwen, llama.cpp-style servers) this switches thinking off - much faster drafts:
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+# Cloud instead (your chats are then sent to that provider):
+# base_url = "https://api.openai.com/v1"
+# api_key = "sk-..."
+# model = "gpt-4o-mini"
+# temperature = 0.4
+# timeout = 60
+# (and remove extra_body)
+
+[bot]
+default_mode = "draft"        # draft | auto | ignore  (for new contacts)
+debounce_seconds = 20         # wait for message bursts before drafting
+draft_expiry_hours = 24       # Telegram allows business replies only within 24h of the last incoming message
+context_budget_tokens = 3000
+tail_cap = 30                 # max unsummarized messages included in reply context
+tail_fallback = 10            # recent messages included when there is no summary yet
+index_interval_seconds = 30   # INDEX.md rewrite debounce
+fts_rescan_seconds = 300
+digest_time = "09:00"         # local time; "" disables daily digest
+language_hint = ""            # e.g. "Reply in the contact's language"
+# Nudges: chats whose newest message is the contact's and has waited this long get one DM with a
+# suggested reply (Send buttons inside the 24 h reply window, copy-only text after it).
+nudge_after_hours = 4         # 0 disables nudges
+nudge_interval_minutes = 30   # how often to scan
+nudge_lookback_days = 14      # ignore chats whose last message is older than this
+nudge_max_per_run = 3         # nudge DMs per scan, newest first; the rest come on later scans
+# Style learning: reply drafts also see your own recently typed messages and "draft vs. what I sent"
+# corrections (edited drafts, manual answers; kept in state/feedback.jsonl). 0 turns a part off.
+style_examples_contact = 5    # your messages from this chat
+style_examples_global = 5     # your short messages from other chats (no digits/links/@/emails)
+style_corrections = 5         # draft-vs-sent pairs, this chat first
+style_global = true           # false: never use anything from other chats
+# Groups the bot is a member of (docs/user-guide.md "Group chats"): ask the LLM whether new messages are addressed
+# to you; false = draft only on @mentions and replies to you (no LLM call per message)
+group_classify = true
+# Bot chat tidiness. Turn on topics for the bot in @BotFather (Bot Settings → Topics) to get a
+# "📥 Inbox" topic (only drafts waiting for you + a pinned summary) and a "🗂 History" topic (one line
+# per handled draft); without topics everything stays in one chat. Handled cards are deleted.
+dm_topics = true
+dm_card_linger_seconds = 4    # a handled card stays this long (showing how it ended), then is deleted
+dm_note_ttl_seconds = 60      # short notices ("✅ Sent", "Watching the group…") are deleted after this; 0 keeps them
+dm_command_ttl_seconds = 600  # your commands / questions and their answers are deleted after this; 0 keeps them
+dm_card_refresh_hours = 44    # waiting cards are re-posted after this (bots can delete messages only within 48 h)
+# Once a day ask GitHub for the latest release number and tell you about a new version (no chat data sent)
+update_check = true
+
+# Optional LLM router (python -m secretary.llm_router -c config.toml): one OpenAI-compatible endpoint
+# that forwards to the first healthy upstream, e.g. a fast model on another PC with the local model as
+# fallback. Point [llm] (and the KB agent) at it: base_url = "http://127.0.0.1:47900/v1",
+# model = "secretary". Details: docs/deployment.md "LLM router".
+# [router]
+# listen = "127.0.0.1:47900"
+# model_name = "secretary"       # the model id clients use
+# context_length = 65536         # reported to clients; <= the smallest upstream context (hermes needs 64K)
+# health_interval = 15           # seconds between /models checks
+# [[router.upstreams]]           # first = preferred
+# name = "pc"
+# base_url = "http://<other-pc>:<port>/v1"
+# model = "<model id served there>"
+# [[router.upstreams]]           # fallback
+# name = "local"
+# base_url = "http://127.0.0.1:<port>/v1"
+# model = "<model id served locally>"
+
+[paths]
+data_dir = "data"             # relative to the app folder, or absolute, e.g. "C:/secretary/data"

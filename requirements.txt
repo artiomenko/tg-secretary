@@ -1,0 +1,5 @@
+aiogram>=3.20,<4
+aiohttp>=3.9
+openai>=1.50,<3
+PyYAML>=6.0
+rapidfuzz>=3.0

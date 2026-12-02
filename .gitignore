@@ -1,0 +1,22 @@
+# secrets
+config.toml
+config.*.toml
+!config.example.toml
+.env
+*.key
+
+# private runtime data (conversations, KB, state)
+data/
+backups/
+scratch/
+logs/
+*.zip
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
