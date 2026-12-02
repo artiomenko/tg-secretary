@@ -4,8 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 
-A personal secretary for your own Telegram account. It connects through **Telegram Business**,
-records your chats as plain Markdown files, drafts replies with an LLM using what it knows about each
+**Never miss a Telegram message again.** A personal AI secretary for your own Telegram account.
+It connects through **Telegram Business**, records your chats as plain Markdown files, drafts replies with an LLM using what it knows about each
 contact, and lets you **approve, edit, regenerate or skip** each draft with one tap. A separate KB
 agent turns the raw history into contact cards and topic files, so you can also ask questions such as
 "what did Anna say about the invoice?".
@@ -13,6 +13,47 @@ agent turns the raw history into contact cards and topic files, so you can also 
 **Private by design**: everything is stored as human-readable files in a folder you own, and the
 recommended setup runs the AI model on your own PC (PolyStrata with Gemma 4), so your conversations
 never leave your home.
+
+## Why I built this
+
+I get messages from dozens of people every day, private and work, all in Telegram. A chat list only
+shows what came in last: anything older slides down under newer chats and is easily forgotten. Things
+got lost: a question I meant to answer in the evening, a promise to send something, a friend waiting
+for a reply. Keeping all of that in my head was tiring.
+
+So I built a secretary that does the remembering for me:
+
+- **Nothing slips through.** Every new message turns into a card in one inbox, with a ready-made
+  reply. A card stays there until I send, edit or skip it, and the bot reminds me about chats I
+  haven't answered.
+- **Less thinking per message.** Most replies take one tap on **Send**; for the rest I write my own
+  text or ask for a different draft.
+- **It remembers for me.** Every conversation is saved, and I can ask "what did Anna say about the
+  invoice?" instead of scrolling back for weeks.
+- **It stays private.** The AI model runs on my own PC, so none of these conversations go to a cloud
+  service.
+
+### The idea: simple, built from what already exists
+
+The goal was a simple solution, not a new platform. Instead of building everything from scratch, it
+uses, and sometimes rethinks, tools that already exist:
+
+- **Telegram Premium's Business features do the hard part.** Telegram Business lets a bot work
+  *inside your own account*: it sees your private chats and can reply on your behalf, the way the
+  business "chatbots" feature is meant to. There's no awkward "add the bot to every chat", no second
+  account, and no unofficial login that could get your account banned.
+- **Topics become navigation.** Telegram's forum topics are rethought as folders inside the bot chat:
+  📥 **Inbox** holds the cards waiting for you, and 🗂 **History** keeps what's done. Your work queue
+  is one tap away and never mixed with old noise.
+- **An old computer instead of a server.** It runs at home on any Windows PC that can stay on, even a
+  retired one. There's no hosting to rent, no server to administer and no monthly bill, and the same
+  PC runs the local AI model.
+- **Hermes Agent for the background work.** [Hermes](https://hermes-agent.nousresearch.com/) has a
+  built-in scheduler ("cron jobs": tasks that run by themselves on a timetable). Every 10 minutes it
+  reads what the bot recorded and updates contact cards and topic files; once a week it tidies and
+  compacts them. Hermes runs natively on Windows, with its own desktop app, so none of this needs
+  Linux or the cloud. You can also simply chat with it about your data
+  ([more](docs/kb-agent.md)).
 
 ## Who is this for
 
@@ -30,6 +71,13 @@ up with the [step-by-step Windows guide](docs/install-windows.md). You need:
 > [Why](docs/local-models.md#use-a-separate-dedicated-computer).
 
 ## Features
+
+<p align="center">
+  <img src="docs/images/draft-cards.webp" width="250" alt="Draft cards for incoming messages, each with Send, Edit, Regen and Skip buttons">
+  <img src="docs/images/edit-draft.webp" width="250" alt="After tapping Edit, the bot asks for your own text">
+  <img src="docs/images/edit-sent.webp" width="250" alt="The bot confirms your edited text was sent to the contact">
+</p>
+<p align="center"><sub>Incoming messages with drafts · writing your own reply with Edit · confirmation that it was sent</sub></p>
 
 - **Draft and approve**: a draft for every incoming message burst, with **Send / Edit / Regen / Skip**.
   Quote a draft with an instruction ("shorter, propose Friday") to rewrite it.

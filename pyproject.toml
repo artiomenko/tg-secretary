@@ -1,13 +1,13 @@
 [project]
 name = "tg-secretary"
 version = "0.1.0"
-description = "Private AI Telegram Secretary: drafts replies to your Telegram Business chats with an LLM and keeps a Markdown knowledge base"
+description = "Never miss a Telegram message again: a private AI secretary that drafts replies to your Telegram chats with a local LLM and remembers every conversation"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "artiomenko" }]
 requires-python = ">=3.11"
-keywords = ["telegram", "telegram-business", "bot", "llm", "assistant", "knowledge-base"]
+keywords = ["telegram", "telegram-business", "bot", "llm", "assistant", "knowledge-base", "ai-secretary", "local-llm", "ollama", "privacy", "productivity", "personal-assistant"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",

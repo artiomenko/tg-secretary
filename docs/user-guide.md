@@ -15,6 +15,19 @@ reply with four buttons:
 | **Regen** | writes a new draft |
 | **Skip** | closes the card without sending |
 
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="images/draft-cards.webp" width="240" alt="Draft cards for incoming messages, each with Send, Edit, Regen and Skip buttons"></td>
+    <td align="center" width="33%"><img src="images/edit-draft.webp" width="240" alt="After tapping Edit, the bot asks for your own text; you type it as a reply"></td>
+    <td align="center" width="33%"><img src="images/edit-sent.webp" width="240" alt="The bot confirms your text was sent to the contact"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>1.</b> Each incoming message gets a card: the contact's message, then the draft. The pinned message counts what is waiting.</sub></td>
+    <td align="center"><sub><b>2.</b> <b>Edit</b>: the bot asks for your text. Reply to that prompt with exactly what should be sent.</sub></td>
+    <td align="center"><sub><b>3.</b> The bot confirms what was sent: "✅ Sent to …". The contact receives it from your account.</sub></td>
+  </tr>
+</table>
+
 - **Steer a draft by quoting it.** Reply to (quote) the draft card with an instruction such as
   "shorter, propose Friday". Nothing is sent; the draft is regenerated in place. Commands like `/who`
   still work as replies.
