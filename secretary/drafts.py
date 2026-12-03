@@ -326,9 +326,10 @@ class DraftManager:
         line = f"{datetime.now():%H:%M} {self._name(contact_id)} · {marker}"
         return f"{line} · «{_cut(text, HISTORY_TEXT_MAX)}»" if text else line
 
-    async def _close_dm(self, draft: Draft, marker: str) -> None:
+    async def _close_dm(self, draft: Draft, marker: str, said: str | None = None) -> None:
         """The draft was handled: show how it ended on its card (no buttons), delete the card a few
-        seconds later and log one line in the History topic."""
+        seconds later and log one line in the History topic. `said` is what the owner actually wrote
+        when he answered himself: the History line quotes that, not the unsent suggestion."""
         self._edit_wait_clear(draft.id)
         if not draft.owner_msg_id:
             return
@@ -336,7 +337,8 @@ class DraftManager:
         await self._edit_dm(draft.owner_msg_id, self._dm_text(draft.contact_id, body, draft))
         self.chat.expire(draft.owner_msg_id, self._linger)
         self._expire_tied(draft.id, self._linger)
-        await self.chat.history(self._history_line(draft.contact_id, marker, draft.text))
+        await self.chat.history(self._history_line(
+            draft.contact_id, marker, draft.text if said is None else said))
 
     def _record_sent(self, sent: object, draft: Draft, contact: Contact | None) -> None:
         """Put a message we sent to the contact into history now (Telegram's echo is deduped later)."""
@@ -625,7 +627,7 @@ class DraftManager:
             if d.status == "pending" and res.text:
                 self._correction(d, "manual", res.text)
             self.db.update_draft(d.id, status="cancelled")
-            await self._close_dm(d, "✋ answered in the group")
+            await self._close_dm(d, "✋ answered in the group", res.text or "")
 
     async def on_owner_message(self, res: IngestResult) -> None:
         """The owner answered in the chat himself: cancel the debounce / generation and open drafts."""
@@ -641,7 +643,7 @@ class DraftManager:
             if d.status == "pending" and res.text:
                 self._correction(d, "manual", res.text)
             self.db.update_draft(d.id, status="cancelled")
-            await self._close_dm(d, "✋ answered manually")
+            await self._close_dm(d, "✋ answered manually", res.text or "")
 
     # ---- restart recovery ------------------------------------------------------
     async def recover(self) -> int:

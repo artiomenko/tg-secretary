@@ -399,6 +399,11 @@ async def test_expire_old(env):
 
 async def test_owner_typing_cancels_open_drafts_and_debounce(env):
     e = env
+    logged: list[str] = []
+
+    async def record(line):
+        logged.append(line)
+    e.dm.chat.history = record
     d = await make_pending(e)
     await incoming(e, "another one")               # debounce running
     assert CID in e.dm._tasks
@@ -406,6 +411,8 @@ async def test_owner_typing_cancels_open_drafts_and_debounce(env):
     assert e.dm._tasks == {}
     assert e.db.get_draft(d.id).status == "cancelled"
     assert "✋ answered manually" in e.bot.edits[-1]["text"]
+    # the History line quotes what the owner wrote, not the unsent suggestion
+    assert logged and logged[-1].endswith("✋ answered manually · «Answered myself»")
     await asyncio.sleep(0.05)
     assert e.app.llm.calls == 1
 
