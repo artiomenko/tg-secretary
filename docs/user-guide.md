@@ -63,7 +63,7 @@ Change it with `/mode <name> draft|auto|ignore`. `/pause` stops all drafting and
 | `/mode <name> draft\|auto\|ignore` | set the reply mode for a contact |
 | `/pause`, `/resume` | stop / resume all drafting and auto-replies (recording continues) |
 | `/sync [name]` | ask the KB agent to refresh a contact now |
-| `/digest` | activity of the last 24 h, open drafts and items (also sent daily at `digest_time`) |
+| `/digest` | activity of the last 24 h, open drafts and items (also sent daily at `digest_time`); tap **✅ Read** under it to delete it. Also in the bot's `/` menu |
 | `/reindex` | rebuild the search index |
 | `/groups` | list the groups the bot is in; add it to a group |
 | `/imports [name]` | imported chats not yet linked to a contact |

@@ -269,3 +269,21 @@ def test_safe_rotating_handler_keeps_records_when_rename_blocked(tmp_path):
         assert text.count(f"rec {i:03d} ") == 1, i
     assert len(files) > 1                            # rotated after the reader closed
     assert path.stat().st_size <= 600
+
+
+async def test_set_menu_only_digest_in_owner_chat():
+    calls = []
+
+    class B:
+        async def set_my_commands(self, commands, scope=None):
+            calls.append((commands, scope))
+
+    await bot_app.set_menu(B(), 1000)
+    ((cmds, scope),) = calls
+    assert [c.command for c in cmds] == ["digest"] and scope.chat_id == 1000
+
+    class Broken:
+        async def set_my_commands(self, *a, **kw):
+            raise RuntimeError("network")
+
+    await bot_app.set_menu(Broken(), 1000)          # never raises

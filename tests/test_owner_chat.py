@@ -8,7 +8,8 @@ import pytest
 from secretary.app_context import AppContext
 from secretary.common.config import Config, Paths
 from secretary.drafts import DraftManager
-from secretary.owner import _safe
+from secretary.bot_app import send_digest
+from secretary.owner import DIGEST_CB, _safe, on_digest_read
 from secretary.owner_chat import OwnerChat
 from secretary.store import BotDB
 
@@ -436,3 +437,56 @@ async def test_sent_note_shows_the_text(env):
     await env.dm._cb_edit(d)
     await env.dm.on_owner_edit(owner_msg("Привет! Как сам?"))
     assert env.bot.sent[-1]["text"] == "✅ Sent to Anna: Привет! Как сам?"
+
+
+# ---- digest ✅ Read ---------------------------------------------------------------------------
+def _read_cq(e, msg_id, user=OWNER):
+    calls = SimpleNamespace(answers=[], unmarked=[])
+
+    async def answer(text=None, **kw):
+        calls.answers.append(text)
+
+    async def edit_reply_markup(reply_markup=None):
+        calls.unmarked.append(msg_id)
+
+    msg = SimpleNamespace(message_id=msg_id, edit_reply_markup=edit_reply_markup)
+    cq = SimpleNamespace(from_user=SimpleNamespace(id=user), message=msg, bot=None, data=DIGEST_CB, answer=answer)
+    return cq, calls
+
+
+def _has_read_button(sent):
+    m = sent.get("reply_markup")
+    return m is not None and m.inline_keyboard[0][0].callback_data == DIGEST_CB
+
+
+async def test_daily_digest_read_button_deletes_all_parts(env):
+    await send_digest(env.app, env.bot, "📋 Digest\n" + "x" * 3000 + "\n\n" + "y" * 3000)
+    parts = env.bot.sent[-2:]
+    assert not _has_read_button(parts[0]) and _has_read_button(parts[1])
+    ids = [p["message_id"] for p in parts]
+    cq, calls = _read_cq(env, ids[-1])
+    await on_digest_read(env.app, cq)
+    assert env.bot.deleted == ids and calls.answers == [""]
+    assert env.db.kv_get(f"digest:read:{ids[-1]}") is None
+
+
+async def test_next_daily_digest_forgets_previous(env):
+    await send_digest(env.app, env.bot, "📋 Digest one")
+    first = env.bot.sent[-1]["message_id"]
+    await send_digest(env.app, env.bot, "📋 Digest two")
+    second = env.bot.sent[-1]["message_id"]
+    assert env.db.kv_get(f"digest:read:{first}") is None
+    assert env.db.kv_get(f"digest:read:{second}") == str(second)
+    assert first in cleanup_rows(env)                       # the old one is still deleted on the next tick
+
+
+async def test_digest_read_refuses_stranger_and_keeps_too_old(env):
+    await send_digest(env.app, env.bot, "📋 Digest")
+    mid = env.bot.sent[-1]["message_id"]
+    cq, calls = _read_cq(env, mid, user=2000)
+    await on_digest_read(env.app, cq)
+    assert env.bot.deleted == [] and calls.answers == ["Not allowed"]
+    env.bot.undeletable.add(mid)                            # older than 48 h
+    cq, calls = _read_cq(env, mid)
+    await on_digest_read(env.app, cq)
+    assert env.bot.deleted == [] and calls.unmarked == [mid] and calls.answers == ["Too old to delete"]

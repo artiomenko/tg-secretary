@@ -519,6 +519,7 @@ async def test_e2e_full_scenario(tmp_path, llm_stub):
         await h.owner_dm("/digest")
         (dg, _), = h.session.sends(mk, OWNER)
         assert dg.text.startswith("📋 Digest") and "Марина Белова" in dg.text and "zebracertificate" in dg.text
+        assert dg.reply_markup.inline_keyboard[0][0].callback_data == "dg:read"
 
         # free-text Q&A with tools disabled -> packed Q&A prompt
         mk = h.session.mark()

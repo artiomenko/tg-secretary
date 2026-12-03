@@ -39,7 +39,7 @@ from typing import Any, Awaitable, Callable
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from . import __version__, kb, updates
 from .app_context import AppContext
@@ -693,11 +693,12 @@ async def answer_question(app: AppContext, question: str) -> str:
 
 # ---- telegram plumbing --------------------------------------------------------------------------
 
-async def send_text(message: Message, text: str) -> list[int]:
-    """Answer in the chat (and topic) of `message`; returns the sent message ids."""
+async def send_text(message: Message, text: str, markup: Any = None) -> list[int]:
+    """Answer in the chat (and topic) of `message`, `markup` on the last part; returns the sent message ids."""
     ids = []
-    for part in chunk_text(text):
-        m = await message.answer(part, parse_mode=None)
+    parts = chunk_text(text)
+    for i, part in enumerate(parts):
+        m = await message.answer(part, parse_mode=None, reply_markup=markup if i == len(parts) - 1 else None)
         mid = getattr(m, "message_id", None)
         if isinstance(mid, int):
             ids.append(mid)
@@ -727,14 +728,70 @@ async def typing(bot: Bot | None, chat_id: int):
                 await task
 
 
-Handler = Callable[..., Awaitable[str | None]]
+@dataclass
+class Reply:
+    """A handler answer with buttons on its last part; `sent(message, ids)` runs once it is posted."""
+    text: str
+    markup: Any = None
+    sent: Callable[[Message, list[int]], None] | None = None
+
+
+Handler = Callable[..., Awaitable["str | Reply | None"]]
+
+# ---- digest "✅ Read" button ---------------------------------------------------------------------
+DIGEST_CB = "dg:read"
+_DIGEST_READ_KEY = "digest:read:{}"     # last part's message id -> "id1,id2,…" to delete on Read
+
+
+def digest_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Read", callback_data=DIGEST_CB)]])
+
+
+def remember_digest(app: AppContext, ids: list[int]) -> None:
+    """Record the messages of a digest whose last part carries the Read button."""
+    ids = [i for i in ids if i]
+    if ids:
+        app.db.kv_set(_DIGEST_READ_KEY.format(ids[-1]), ",".join(map(str, ids)))
+
+
+def forget_digest(app: AppContext, last_id: int) -> list[int]:
+    """Drop the record of the digest ending at `last_id`; returns its message ids."""
+    key = _DIGEST_READ_KEY.format(last_id)
+    v = app.db.kv_get(key) or ""
+    app.db.conn.execute("DELETE FROM kv WHERE key=?", (key,))
+    return [int(x) for x in v.split(",") if x.isdigit()]
+
+
+async def on_digest_read(app: AppContext, cq: CallbackQuery) -> None:
+    """Read button: delete the digest's messages (and the /digest command that asked for it)."""
+    if cq.from_user is None or cq.from_user.id != int(app.cfg.telegram.owner_id):
+        with contextlib.suppress(Exception):
+            await cq.answer("Not allowed")
+        return
+    msg = cq.message
+    mid = getattr(msg, "message_id", None)
+    ok = False
+    if isinstance(mid, int):
+        ids = forget_digest(app, mid) or [mid]
+        chat = app.owner_chat
+        if chat is not None:
+            ok = await chat.delete_now(ids)
+        elif cq.bot is not None:
+            with contextlib.suppress(Exception):
+                ok = bool(await cq.bot.delete_messages(chat_id=int(app.cfg.telegram.owner_id), message_ids=ids))
+        if not ok:      # older than 48 h: Telegram keeps it; at least drop the button
+            with contextlib.suppress(Exception):
+                await msg.edit_reply_markup(reply_markup=None)
+    with contextlib.suppress(Exception):
+        await cq.answer("" if ok else "Too old to delete")
 
 
 def _safe(fn: Handler, app: AppContext | None = None) -> Callable[..., Awaitable[None]]:
-    """Run a handler that returns reply text; map UserError/exceptions to short replies. With `app`,
-    the owner's command and the answer are deleted after bot.dm_command_ttl_seconds."""
+    """Run a handler that returns reply text (or a Reply); map UserError/exceptions to short replies.
+    With `app`, the owner's command and the answer are deleted after bot.dm_command_ttl_seconds."""
     @functools.wraps(fn)
     async def wrapper(message: Message, *args: Any, **kwargs: Any) -> None:
+        reply: Reply | None = None
         try:
             text = await fn(message, *args, **kwargs)
         except UserError as e:
@@ -742,12 +799,19 @@ def _safe(fn: Handler, app: AppContext | None = None) -> Callable[..., Awaitable
         except Exception as e:  # noqa: BLE001 - never let a handler crash silently
             log.exception("owner command failed: %s", (message.text or "")[:80])
             text = f"⚠️ {type(e).__name__}: {str(e)[:300]}"
+        if isinstance(text, Reply):
+            reply, text = text, text.text
         ids: list[int] = []
         if text:
             try:
-                ids = await send_text(message, text)
+                ids = await send_text(message, text, reply.markup if reply else None)
             except Exception:  # noqa: BLE001
                 log.exception("cannot reply to owner")
+        if reply is not None and reply.sent is not None and ids:
+            try:
+                reply.sent(message, ids)
+            except Exception:  # noqa: BLE001
+                log.exception("reply bookkeeping failed")
         chat = getattr(app, "owner_chat", None) if app is not None else None
         if chat is not None:
             ttl = float(app.cfg.bot.dm_command_ttl_seconds)
@@ -891,8 +955,14 @@ def build_owner_router(app: AppContext) -> Router:
 
     @router.message(Command("digest"))
     @safe
-    async def cmd_digest(message: Message) -> str:
-        return await build_digest(app)
+    async def cmd_digest(message: Message) -> Reply:
+        # Read deletes the answer and the /digest command itself
+        return Reply(await build_digest(app), digest_keyboard(),
+                     lambda m, ids: remember_digest(app, [m.message_id, *ids]))
+
+    @router.callback_query(F.data == DIGEST_CB)
+    async def _on_digest_read(cq: CallbackQuery) -> None:
+        await on_digest_read(app, cq)
 
     @router.message(Command("reindex"))
     @safe

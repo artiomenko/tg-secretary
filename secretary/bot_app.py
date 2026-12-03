@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import IO, Any, Callable
 
 from aiogram import Bot, Dispatcher, Router
-from aiogram.types import BusinessConnection, BusinessMessagesDeleted, Message
+from aiogram.types import BotCommand, BotCommandScopeChat, BusinessConnection, BusinessMessagesDeleted, Message
 
 from . import kb, updates
 from .adoption import Adopter
@@ -57,7 +57,7 @@ from .groups import build_groups_router, learn_owner_username
 from .history import HistoryStore
 from .index_md import IndexWriter
 from .ingest import Ingestor, can_reply
-from .owner import build_digest, build_owner_router
+from .owner import build_digest, build_owner_router, digest_keyboard, forget_digest, remember_digest
 from .owner_chat import NO_TOPICS_HINT, OwnerChat
 from .store import BotDB
 
@@ -308,23 +308,38 @@ async def _every(stop: asyncio.Event, seconds: float, fn: Callable[[], Any], nam
 
 
 _DIGEST_KEY = "digest:msgs"
+MENU = [BotCommand(command="digest", description="Last 24 h activity, open drafts and items")]
+
+
+async def set_menu(bot: Bot, owner_id: int) -> None:
+    """Command menu in the owner's chat only (contacts and groups see none)."""
+    try:
+        await bot.set_my_commands(MENU, scope=BotCommandScopeChat(chat_id=owner_id))
+    except Exception as e:  # noqa: BLE001 - the menu is a nicety; never block startup
+        log.warning("cannot set the bot menu: %s", e)
 
 
 async def send_digest(app: AppContext, bot: Bot, text: str) -> None:
-    """Send the daily digest; the previous one is deleted (one digest in the chat at a time)."""
+    """Send the daily digest with a ✅ Read button on its last part; the previous one is deleted
+    (one digest in the chat at a time)."""
     chat = app.owner_chat
+    parts = split_message(text, TG_MAX)
     if chat is None:
-        for part in split_message(text, TG_MAX):
-            await bot.send_message(chat_id=app.cfg.telegram.owner_id, text=part)
+        for i, part in enumerate(parts):
+            await bot.send_message(chat_id=app.cfg.telegram.owner_id, text=part,
+                                   reply_markup=digest_keyboard() if i == len(parts) - 1 else None)
         return
     ids = []
-    for part in split_message(text, TG_MAX):
-        mid = await chat.send(part)
+    for i, part in enumerate(parts):
+        mid = await chat.send(part, digest_keyboard() if i == len(parts) - 1 else None)
         if mid is not None:
             ids.append(mid)
-    for x in (app.db.kv_get(_DIGEST_KEY) or "").split(","):
-        if x.isdigit():
-            chat.expire(int(x), 1)
+    old = [int(x) for x in (app.db.kv_get(_DIGEST_KEY) or "").split(",") if x.isdigit()]
+    for x in old:
+        chat.expire(x, 1)
+    if old:
+        forget_digest(app, old[-1])
+    remember_digest(app, ids)
     app.db.kv_set(_DIGEST_KEY, ",".join(map(str, ids)))
 
 
@@ -386,6 +401,7 @@ async def _run(cfg: Config) -> int:
     try:
         await learn_owner_username(app, bot)
         topics = await app.owner_chat.ensure_topics()
+        await set_menu(bot, int(cfg.telegram.owner_id))
         try:
             requeued = await app.drafts.recover()
             if requeued:

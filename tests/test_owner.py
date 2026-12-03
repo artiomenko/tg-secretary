@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from aiogram import Bot, Dispatcher
 from aiogram.client.session.base import BaseSession
-from aiogram.methods import SendChatAction, SendMessage
-from aiogram.types import Chat, Message, Update, User
+from aiogram.methods import DeleteMessages, SendChatAction, SendMessage
+from aiogram.types import CallbackQuery, Chat, Message, Update, User
 
 from secretary import owner as owner_mod
 from secretary.app_context import AppContext
@@ -173,7 +173,7 @@ def env(tmp_path):
             await dp.feed_update(bot, upd)
             return "\n".join(session.sent()[before:])
 
-        return SimpleNamespace(app=app, send=send, session=session, client=client, bot=bot)
+        return SimpleNamespace(app=app, send=send, session=session, client=client, bot=bot, dp=dp)
 
     yield make
     db.close()
@@ -331,6 +331,29 @@ async def test_digest(env):
     e.app.db.paused = True
     text = await owner_mod.build_digest(e.app)
     assert "paused" in text
+
+
+async def test_digest_read_button(env):
+    e = env()
+    await e.send("/digest")
+    reply = [m for m in e.session.calls if isinstance(m, SendMessage)][-1]
+    assert reply.reply_markup.inline_keyboard[0][0].callback_data == owner_mod.DIGEST_CB
+    cmd_id, reply_id = 1, e.session._next_id
+    assert e.app.db.kv_get(f"digest:read:{reply_id}") == f"{cmd_id},{reply_id}"
+
+    def press(user):
+        return Update(update_id=99, callback_query=CallbackQuery(
+            id="cq", from_user=User(id=user, is_bot=False, first_name="U"), chat_instance="ci",
+            data=owner_mod.DIGEST_CB,
+            message=Message(message_id=reply_id, date=datetime.now(), chat=Chat(id=OWNER, type="private"),
+                            text="📋 Digest")))
+
+    await e.dp.feed_update(e.bot, press(STRANGER))
+    assert not any(isinstance(m, DeleteMessages) for m in e.session.calls)
+    await e.dp.feed_update(e.bot, press(OWNER))
+    (deleted,) = [m for m in e.session.calls if isinstance(m, DeleteMessages)]
+    assert deleted.message_ids == [cmd_id, reply_id]                # the answer and the /digest command
+    assert e.app.db.kv_get(f"digest:read:{reply_id}") is None
 
 
 async def test_brief(env):
