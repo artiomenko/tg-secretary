@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
+- Digest: the daily digest and `/digest` replies have a "Read" button that deletes them (and the
+  `/digest` command). Messages older than 48 hours can't be deleted, so the button is removed instead.
+- The bot's command menu now shows `/digest` in your chat with the bot.
+- History topic: when you answer a contact yourself, the line now quotes what you actually wrote,
+  not the bot's unsent suggestion.
+
 ## [0.1.0] - 2026-12-02
 
 First public release.
