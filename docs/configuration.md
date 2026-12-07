@@ -87,7 +87,7 @@ These override the file and let you keep secrets out of it:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `dm_topics` | `true` | use 📥 Inbox / 🗂 History topics (topics must be enabled for the bot in @BotFather) |
+| `dm_topics` | `true` | use a 📥 Inbox topic (topics must be enabled for the bot in @BotFather) |
 | `dm_card_linger_seconds` | `4` | a handled card stays this long, then is deleted |
 | `dm_note_ttl_seconds` | `60` | short notices are deleted after this; `0` keeps them |
 | `dm_command_ttl_seconds` | `600` | your commands and their answers are deleted after this; `0` keeps them |

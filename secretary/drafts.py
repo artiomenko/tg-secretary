@@ -39,8 +39,8 @@ Telegram send errors -> status failed with error shown to owner; never raise out
 Messages to the owner are plain text (no parse_mode) and go through app.owner_chat (secretary/owner_chat.py):
 cards live in the 📥 Inbox topic. A handled card (sent / skipped / expired / superseded / answered
 manually) is edited to its final marker, deleted bot.dm_card_linger_seconds later together with the
-messages tied to it (edit prompt, nudge reminders; kv cardmsgs:<draft id>), and logged as one line in
-the 🗂 History topic. Short notes are deleted after bot.dm_note_ttl_seconds. refresh_cards() re-posts
+messages tied to it (edit prompt, nudge reminders; kv cardmsgs:<draft id>), and logged as one silent line
+outside the topics. Short notes are deleted after bot.dm_note_ttl_seconds. refresh_cards() re-posts
 waiting cards before Telegram's 48 h delete limit (drafts.owner_msg_ts).
 
 Groups (CONTRACT §12): the bot is a member and never posts. Each incoming group message is recorded;
@@ -328,8 +328,8 @@ class DraftManager:
 
     async def _close_dm(self, draft: Draft, marker: str, said: str | None = None) -> None:
         """The draft was handled: show how it ended on its card (no buttons), delete the card a few
-        seconds later and log one line in the History topic. `said` is what the owner actually wrote
-        when he answered himself: the History line quotes that, not the unsent suggestion."""
+        seconds later and log one line outside the topics. `said` is what the owner actually wrote
+        when he answered himself: that line quotes that, not the unsent suggestion."""
         self._edit_wait_clear(draft.id)
         if not draft.owner_msg_id:
             return

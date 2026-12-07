@@ -14,7 +14,7 @@ main(config_path):
     drafts router (callbacks), owner router (must come after drafts so draft-edit replies win:
       owner text replying to a draft -> drafts.on_owner_edit first)
   drafts.recover() (restart recovery),
-  OwnerChat (secretary/owner_chat.py): ensure_topics() at startup (📥 Inbox / 🗂 History), tick() every 2 s
+  OwnerChat (secretary/owner_chat.py): ensure_topics() at startup (📥 Inbox), tick() every 2 s
   (deletes due messages, refreshes the pinned summary),
   background tasks: index.run, periodic fts.refresh in a worker thread (fts_rescan_seconds), drafts.expire_old
   + drafts.refresh_cards (re-post waiting cards before the 48 h delete limit) every 10 min,

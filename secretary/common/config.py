@@ -56,7 +56,7 @@ class BotCfg:
     style_examples_global: int = 5
     style_corrections: int = 5
     style_global: bool = True       # also use (privacy-filtered) items from other chats
-    # bot chat tidiness: 📥 Inbox / 🗂 History topics (topic mode on in @BotFather), cards deleted once
+    # bot chat tidiness: 📥 Inbox topic (topic mode on in @BotFather), cards deleted once
     # handled, short notes and command answers deleted after a while (0 = keep), cards re-posted
     # before Telegram's 48 h delete limit
     dm_topics: bool = True

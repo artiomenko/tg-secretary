@@ -28,8 +28,8 @@ This page is the short version: the overall steps, and the setup for developers.
    messages**; choose which chats it may access.
 4. **Your user id**: e.g. from [@userinfobot](https://t.me/userinfobot); goes into `owner_id`.
 5. **Open the bot chat**: send `/start` to your bot from the same account.
-6. **Topics (recommended)**: @BotFather → **Bot Settings** → turn on topics, for the 📥 Inbox and
-   🗂 History sections ([user guide](user-guide.md#inbox-and-history-topics)).
+6. **Topics (recommended)**: @BotFather → **Bot Settings** → turn on topics, for the 📥 Inbox
+   section ([user guide](user-guide.md#inbox-topic)).
 7. **Groups (optional)**: @BotFather → `/setprivacy` → **Disable**
    ([group chats](user-guide.md#group-chats)).
 

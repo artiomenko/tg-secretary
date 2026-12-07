@@ -54,8 +54,8 @@ style_global = true           # false: never use anything from other chats
 # to you; false = draft only on @mentions and replies to you (no LLM call per message)
 group_classify = true
 # Bot chat tidiness. Turn on topics for the bot in @BotFather (Bot Settings → Topics) to get a
-# "📥 Inbox" topic (only drafts waiting for you + a pinned summary) and a "🗂 History" topic (one line
-# per handled draft); without topics everything stays in one chat. Handled cards are deleted.
+# "📥 Inbox" topic (only drafts waiting for you + a pinned summary); one line per handled draft is
+# posted outside the topics (see "All"). Without topics everything stays in one chat. Handled cards are deleted.
 dm_topics = true
 dm_card_linger_seconds = 4    # a handled card stays this long (showing how it ended), then is deleted
 dm_note_ttl_seconds = 60      # short notices ("✅ Sent", "Watching the group…") are deleted after this; 0 keeps them

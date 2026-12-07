@@ -43,7 +43,7 @@ uses, and sometimes rethinks, tools that already exist:
   business "chatbots" feature is meant to. There's no awkward "add the bot to every chat", no second
   account, and no unofficial login that could get your account banned.
 - **Topics become navigation.** Telegram's forum topics are rethought as folders inside the bot chat:
-  📥 **Inbox** holds the cards waiting for you, and 🗂 **History** keeps what's done. Your work queue
+  📥 **Inbox** holds the cards waiting for you, and **All** keeps a line for what's done. Your work queue
   is one tap away and never mixed with old noise.
 - **An old computer instead of a server.** It runs at home on any Windows PC that can stay on, even a
   retired one. There's no hosting to rent, no server to administer and no monthly bill, and the same
@@ -87,7 +87,7 @@ up with the [step-by-step Windows guide](docs/install-windows.md). You need:
 - **Nudges** for chats you haven't answered yet.
 - **Learns your style** from your own messages and the drafts you corrected.
 - **Group chats**: suggests replies when someone addresses you; you send them yourself.
-- **Tidy bot chat**: 📥 Inbox and 🗂 History topics; handled cards clean themselves up.
+- **Tidy bot chat**: a 📥 Inbox topic; handled cards clean themselves up.
 - **Import past chats** from a Telegram Desktop export.
 - **Runs on local models**: PolyStrata, Strata, RustingStrata, Ollama, LM Studio, or any
   OpenAI-compatible service.

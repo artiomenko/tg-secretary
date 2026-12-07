@@ -5,6 +5,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Bot chat: the 🗂 History topic is gone (the bot deletes it at startup). The line per handled
+  draft is now posted outside the topics, so it shows in the chat's "All" view.
+
 ## [0.1.1] - 2026-12-03
 
 - Digest: the daily digest and `/digest` replies have a "Read" button that deletes them (and the

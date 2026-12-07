@@ -81,7 +81,7 @@ Do this in the Telegram app (phone or desktop) on your Premium account.
 3. Turn on Business Mode: in BotFather send `/mybots` → choose your bot → **Bot Settings** →
    **Business Mode** → **Turn on**.
 4. Recommended: in the same **Bot Settings**, turn on **topics**. The bot chat then
-   gets tidy 📥 Inbox and 🗂 History sections.
+   gets a tidy 📥 Inbox section.
 5. Connect the bot to your account: Telegram **Settings → Telegram Business → Chatbots**, type your
    bot's username, then
    - allow **Reply to messages**,

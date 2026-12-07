@@ -120,17 +120,15 @@ changed privacy mode, remove and re-add it.
 - `/mode <group> ignore` keeps recording without drafts.
 - Limits: bots can't see deletions in groups, nor messages from before they joined.
 
-## Inbox and History topics
+## Inbox topic
 
-With topics turned on for the bot in @BotFather (and `dm_topics = true`), the bot chat has two
-topics:
-
-- **📥 Inbox**: only drafts waiting for you, plus a pinned "N waiting" summary.
-- **🗂 History**: one line per handled draft.
+With topics turned on for the bot in @BotFather (and `dm_topics = true`), the bot chat has a
+**📥 Inbox** topic: only drafts waiting for you, plus a pinned "N waiting" summary. One silent line per
+handled draft is posted outside the topics, so it shows in the chat's **All** view.
 
 Handled cards, short notices and your commands with their answers delete themselves after a while
 (`dm_*` settings). Waiting cards are re-posted after `dm_card_refresh_hours`, because bots can delete
-messages only within 48 hours. Without topics everything happens in one chat and there are no History
+messages only within 48 hours. Without topics everything happens in one chat and there are no handled-draft
 lines.
 
 ## Updates

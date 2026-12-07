@@ -4,10 +4,11 @@ Every message the bot sends to the owner goes through OwnerChat.send().
 
 Topics (Telegram "forum topic mode" in private chats, switched on for the bot in @BotFather):
   📥 Inbox   — draft cards that wait for the owner, notices, the pinned summary
-  🗂 History — one silent line per handled draft
-Topic ids live in kv topic:inbox / topic:history and are recreated when the owner deletes a topic.
-Without topic mode (or bot.dm_topics = false) everything goes to the one chat and no History lines
-are posted ("flat mode"); cards are still deleted once handled.
+  (no topic) — one silent line per handled draft, seen in the chat's "All" view
+The Inbox topic id lives in kv topic:inbox and is recreated when the owner deletes the topic. A
+🗂 History topic left by older versions (kv topic:history) is deleted at startup.
+Without topic mode (or bot.dm_topics = false) everything goes to the one chat and no handled-draft
+lines are posted ("flat mode"); cards are still deleted once handled.
 
 Deleting: expire(msg_id, seconds) stores the message in dm_cleanup; tick() (every 2 s) deletes due
 ones. Telegram lets a bot delete messages in a private chat (its own and the owner's) only within
@@ -32,13 +33,14 @@ from .store import BotDB
 
 log = logging.getLogger(__name__)
 
-TOPIC_NAMES = {"inbox": "📥 Inbox", "history": "🗂 History"}
+TOPIC_NAMES = {"inbox": "📥 Inbox"}
 _TOPIC_KEY = "topic:{}"
+_OLD_TOPICS = ("history",)      # topics of older versions, deleted at startup
 _SUMMARY_KEY = "summary:msg"
 SUMMARY_NAMES = 8
 SUMMARY_RETRY = 300             # seconds to wait after the summary could not be posted
 NO_TOPICS_HINT = ("Tip: turn on topics for this bot in @BotFather (Bot Settings → Topics) and restart me "
-                  "to get separate 📥 Inbox and 🗂 History topics.")
+                  "to get a separate 📥 Inbox topic.")
 
 
 def _thread_gone(err: Exception) -> bool:
@@ -63,13 +65,25 @@ class OwnerChat:
     def owner_id(self) -> int:
         return self.cfg.telegram.owner_id
 
-    @property
-    def has_history(self) -> bool:
-        return self.topic_mode and "history" in self.topics
-
     # ---- topics ---------------------------------------------------------------
+    async def _drop_old_topics(self) -> None:
+        """Delete topics older versions created (🗂 History); forget them whatever happens."""
+        for place in _OLD_TOPICS:
+            key = _TOPIC_KEY.format(place)
+            v = self.db.kv_get(key)
+            if not v:
+                continue
+            self.db.conn.execute("DELETE FROM kv WHERE key=?", (key,))
+            if not v.lstrip("-").isdigit():
+                continue
+            try:
+                await self.bot.delete_forum_topic(chat_id=self.owner_id, message_thread_id=int(v))
+                log.info("deleted the old %s topic (%s)", place, v)
+            except Exception as e:  # noqa: BLE001 - already gone, topics off…
+                log.info("cannot delete the old %s topic (%s): %s", place, v, e)
+
     async def ensure_topics(self) -> bool:
-        """Find or create the Inbox / History topics. Returns True in topic mode."""
+        """Find or create the Inbox topic. Returns True in topic mode."""
         self._ready = True
         self.topic_mode = False
         try:
@@ -78,6 +92,7 @@ class OwnerChat:
         except Exception as e:  # noqa: BLE001
             log.warning("cannot read bot settings: %s", e)
             self.topics_available = False
+        await self._drop_old_topics()
         if not self.topics_available or not self.cfg.bot.dm_topics:
             log.info("bot chat without topics (topic mode %s, dm_topics %s)",
                      self.topics_available, self.cfg.bot.dm_topics)
@@ -111,7 +126,7 @@ class OwnerChat:
     # ---- sending ----------------------------------------------------------------
     async def send(self, text: str, markup: Any = None, *, place: str = "inbox", ttl: float | None = None,
                    silent: bool = False, reply_to: int | None = None) -> int | None:
-        """Send to the owner in `place` (inbox | history); delete it after `ttl` seconds when given.
+        """Send to the owner in `place` (inbox | general = no topic); delete it after `ttl` seconds when given.
         Returns the message id, None on failure (logged, never raised)."""
         kw: dict[str, Any] = {"chat_id": self.owner_id, "text": _cut(text, TG_MAX), "reply_markup": markup}
         if silent:
@@ -146,9 +161,9 @@ class OwnerChat:
         return mid if isinstance(mid, int) else None
 
     async def history(self, text: str) -> None:
-        """One silent line in the History topic (nothing in flat mode)."""
-        if self.has_history:
-            await self.send(text, place="history", silent=True)
+        """One silent line outside the topics, seen in "All" (nothing in flat mode)."""
+        if self.topic_mode:
+            await self.send(text, place="general", silent=True)
 
     async def edit(self, msg_id: int | None, text: str, markup: Any = None) -> bool:
         if not msg_id:

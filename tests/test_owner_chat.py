@@ -28,6 +28,8 @@ class TopicBot:
         self.deleted: list[int] = []
         self.pinned: list[int] = []
         self.gone_threads: set[int] = set()
+        self.deleted_topics: list[int] = []
+        self.topic_delete_fails = False
         self.undeletable: set[int] = set()
         self._mid = 100
         self._tid = 10
@@ -39,6 +41,12 @@ class TopicBot:
         self._tid += 1
         self.created.append(name)
         return SimpleNamespace(message_thread_id=self._tid, name=name)
+
+    async def delete_forum_topic(self, chat_id, message_thread_id, **kw):
+        if self.topic_delete_fails:
+            raise RuntimeError("Bad Request: TOPIC_ID_INVALID")
+        self.deleted_topics.append(message_thread_id)
+        return True
 
     async def send_message(self, chat_id, text, **kw):
         if kw.get("message_thread_id") in self.gone_threads:
@@ -102,23 +110,34 @@ def cleanup_rows(e):
 # ---- topics -----------------------------------------------------------------------------
 async def test_topics_created_once_and_reused(env):
     assert await env.chat.ensure_topics() is True
-    assert env.bot.created == ["📥 Inbox", "🗂 History"]
-    inbox, history = env.chat.topics["inbox"], env.chat.topics["history"]
+    assert env.bot.created == ["📥 Inbox"]
+    inbox = env.chat.topics["inbox"]
     again = OwnerChat(env.cfg, env.db, env.bot)
     assert await again.ensure_topics() is True
-    assert env.bot.created == ["📥 Inbox", "🗂 History"]          # ids came from kv
-    assert again.topics == {"inbox": inbox, "history": history}
+    assert env.bot.created == ["📥 Inbox"]                         # id came from kv
+    assert again.topics == {"inbox": inbox}
     await again.send("hi")
-    await again.history("line")
-    assert [s.get("message_thread_id") for s in env.bot.sent] == [inbox, history]
+    await again.history("line")                     # outside the topics: seen in "All"
+    assert [s.get("message_thread_id") for s in env.bot.sent] == [inbox, None]
     assert env.bot.sent[1]["disable_notification"] is True
+
+
+async def test_old_history_topic_is_deleted_at_startup(env):
+    env.db.kv_set("topic:history", "42")
+    assert await env.chat.ensure_topics() is True
+    assert env.bot.deleted_topics == [42] and env.db.kv_get("topic:history") is None
+    assert "history" not in env.chat.topics
+    env.db.kv_set("topic:history", "43")
+    env.bot.topic_delete_fails = True               # already gone: startup goes on, key forgotten
+    assert await OwnerChat(env.cfg, env.db, env.bot).ensure_topics() is True
+    assert env.db.kv_get("topic:history") is None
 
 
 async def test_flat_mode_without_topics(env):
     env.bot.topics = False
     assert await env.chat.ensure_topics() is False
     await env.chat.send("hi")
-    await env.chat.history("line")                  # no History topic: nothing
+    await env.chat.history("line")                  # flat mode: no handled-draft line
     assert len(env.bot.sent) == 1 and "message_thread_id" not in env.bot.sent[0]
     assert env.bot.created == []
 
@@ -197,7 +216,7 @@ async def test_handled_card_is_deleted_and_logged_in_history(env):
     assert "⏭ skipped" in env.bot.edits[-1]["text"]
     rows = cleanup_rows(env)
     assert set(rows) == {d.owner_msg_id, 555} and rows[d.owner_msg_id] <= time.time() + 5
-    [line] = [s for s in env.bot.sent if s.get("message_thread_id") == env.chat.topics["history"]]
+    [line] = [s for s in env.bot.sent if "message_thread_id" not in s]
     assert "Anna · ⏭ skipped · «See you Friday»" in line["text"] and line["disable_notification"]
 
 
