@@ -10,10 +10,13 @@ reply with four buttons:
 
 | Button | What it does |
 |---|---|
-| **Send** | sends the draft to the contact as is |
+| **Send** | sends the draft to the contact as is and marks their chat as read |
 | **Edit** | the bot asks for your own text; only your reply to that prompt is sent, as you typed it |
 | **Regen** | writes a new draft |
-| **Skip** | closes the card without sending |
+| **Skip** | closes the card without sending and marks the chat as read |
+
+Marking chats as read needs the **Read messages** permission in Telegram Business → Chatbots. Auto
+replies leave the chat unread, so you still notice them.
 
 <table>
   <tr>

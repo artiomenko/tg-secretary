@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Drafts: Send, Edit-and-send and Skip now mark the contact's chat as read in Telegram, up to their
+  newest message. This needs the **Read messages** permission in Telegram Business → Chatbots; without
+  it the bot tells you once. Auto replies and copy-only cards leave the chat unread.
+
 ## [0.1.3] - 2026-12-08
 
 - Drafts: the reply prompt no longer tells the model to fall back to a holding reply ("I'll get back

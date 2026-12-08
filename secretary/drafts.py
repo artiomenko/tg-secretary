@@ -87,6 +87,10 @@ _EDIT_WAIT_KEY = "editwait"    # "<draft id>:<ts>": the owner's next plain messa
 EDIT_WAIT = 600                # seconds the bot waits for the edited text
 _TIED_KEY = "cardmsgs:{}"      # messages that belong to a card (edit prompt, nudge reminders): deleted with it
 HISTORY_TEXT_MAX = 80
+_NO_READ_KEY = "noreadrights"  # set once the owner was told the bot lacks the "Read messages" right
+NO_READ_RIGHTS = ("⚠️ Cannot mark chats as read — enable 'Read messages' for the bot in "
+                  "Telegram Business → Chatbots.")
+_RIGHTS_ERRORS = ("right", "not enough", "bot_access_forbidden", "forbidden")
 _MOVED_KEY = "cards:topic"     # Inbox topic id the waiting cards were last moved into
 DELETE_LIMIT = 48 * 3600 - 300  # Telegram: a bot deletes messages in a private chat only within 48 h
 COPY_NOTE = "📋 Reply window closed — copy this into Telegram yourself:"
@@ -381,6 +385,30 @@ class DraftManager:
                 except Exception:  # noqa: BLE001
                     log.warning("cannot flag bot message %s", mid, exc_info=True)
         return None
+
+    async def _mark_read(self, draft: Draft) -> None:
+        """Mark the contact's chat as read up to their newest message (after Send / Skip). Best effort:
+        needs the 'Read messages' Business right and a chat active in the last 24 h; never raises."""
+        try:
+            if draft.copy_only:
+                return              # outside the reply window or a group: Telegram would refuse
+            c = self.db.get_contact(draft.contact_id)
+            if c is not None and c.is_group:
+                return
+            mid = self.db.last_incoming_msg_id(draft.contact_id) or draft.source_msg_id
+            try:
+                await self.bot.read_business_message(business_connection_id=draft.connection_id,
+                                                     chat_id=draft.chat_id, message_id=mid)
+            except Exception as e:  # noqa: BLE001 - TelegramAPIError and network errors
+                log.info("mark read for %s failed: %s", draft.contact_id, e)
+                if any(s in str(e).lower() for s in _RIGHTS_ERRORS) and not self.db.kv_get(_NO_READ_KEY):
+                    self.db.kv_set(_NO_READ_KEY, "1")
+                    await self._dm(NO_READ_RIGHTS, ttl=self._note_ttl)
+                return
+            if self.db.kv_get(_NO_READ_KEY):
+                self.db.conn.execute("DELETE FROM kv WHERE key=?", (_NO_READ_KEY,))
+        except Exception:  # noqa: BLE001
+            log.warning("mark read for draft %s failed", draft.id, exc_info=True)
 
     def _correction(self, draft: Draft, kind: str, actual: str) -> None:
         """Remember 'suggested vs. actually sent' for style learning (state/feedback.jsonl)."""
@@ -751,6 +779,7 @@ class DraftManager:
         self.db.update_draft(draft.id, status="sent", text=text)
         draft = self.db.get_draft(draft.id)
         await self._close_dm(draft, "✅ sent (edited)" if edited else "✅ sent")
+        await self._mark_read(draft)
         return "Sent"
 
     async def _cb_send(self, draft: Draft) -> str:
@@ -793,6 +822,7 @@ class DraftManager:
             return f"Already {draft.status}"
         self.db.update_draft(draft.id, status="skipped")
         await self._close_dm(self.db.get_draft(draft.id), "✔ done" if draft.copy_only else "⏭ skipped")
+        await self._mark_read(draft)
         return "Done" if draft.copy_only else "Skipped"
 
     async def _cb_regen(self, draft: Draft, instruction: str | None = None) -> str:

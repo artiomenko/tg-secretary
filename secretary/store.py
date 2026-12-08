@@ -232,6 +232,13 @@ class BotDB:
             (int(contact_id), msg_id, ts, int(from_owner)),
         )
 
+    def last_incoming_msg_id(self, contact_id: int) -> int | None:
+        """Id of the contact's newest non-deleted incoming message (None if there is none)."""
+        row = self.conn.execute(
+            "SELECT MAX(msg_id) FROM messages WHERE contact_id=? AND from_owner=0 AND deleted=0",
+            (int(contact_id),)).fetchone()
+        return int(row[0]) if row and row[0] is not None else None
+
     def mark_by_bot(self, contact_id: int, msg_id: int) -> None:
         """Flag a message as bot wording (unedited draft / auto reply): not an example of the owner's style."""
         self.conn.execute("UPDATE messages SET by_bot=1 WHERE contact_id=? AND msg_id=?", (int(contact_id), int(msg_id)))

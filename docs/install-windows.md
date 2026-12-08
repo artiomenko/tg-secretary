@@ -85,6 +85,7 @@ Do this in the Telegram app (phone or desktop) on your Premium account.
 5. Connect the bot to your account: Telegram **Settings → Telegram Business → Chatbots**, type your
    bot's username, then
    - allow **Reply to messages**,
+   - allow **Read messages** (so a chat is marked read once you send or skip its draft),
    - choose which chats it may see (all private chats, or only selected ones).
 6. Find your **user id**: open [@userinfobot](https://t.me/userinfobot), press Start, and copy the
    number it shows as "Id".

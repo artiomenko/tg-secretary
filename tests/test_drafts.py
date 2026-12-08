@@ -28,7 +28,15 @@ class FakeBot:
         self.sent: list[dict] = []
         self.edits: list[dict] = []
         self.fail_business = None          # exception raised for business sends
+        self.reads: list[dict] = []
+        self.fail_read = None              # exception raised by read_business_message
         self._mid = 500
+
+    async def read_business_message(self, **kw):
+        if self.fail_read:
+            raise self.fail_read
+        self.reads.append(kw)
+        return True
 
     async def send_message(self, chat_id, text, **kw):
         if kw.get("business_connection_id") and self.fail_business:
@@ -258,6 +266,54 @@ async def test_skip_callback(env):
     assert e.db.get_draft(d.id).status == "skipped"
     assert "⏭ skipped" in e.bot.edits[-1]["text"]
     assert e.bot.to_contact() == []
+
+
+async def test_send_marks_chat_read(env):
+    e = env
+    d = await make_pending(e)
+    await e.dm.on_callback(FakeCQ(f"d:send:{d.id}"))
+    assert e.bot.reads == [{"business_connection_id": "c1", "chat_id": CID, "message_id": d.source_msg_id}]
+
+
+async def test_skip_marks_read_up_to_newest_incoming(env):
+    e = env
+    e.app.cfg.bot.debounce_seconds = 0.05
+    await incoming(e, "one")
+    await incoming(e, "two")
+    newest = _mid[0]
+    await settle(e)
+    [d] = e.db.open_drafts(CID)
+    await e.dm.on_callback(FakeCQ(f"d:skip:{d.id}"))
+    assert [r["message_id"] for r in e.bot.reads] == [newest]
+
+
+async def test_copy_only_done_and_auto_send_do_not_mark_read(env):
+    e = env
+    d = await make_pending(e)
+    e.db.conn.execute("UPDATE drafts SET copy_only=1 WHERE id=?", (d.id,))
+    await e.dm.on_callback(FakeCQ(f"d:skip:{d.id}"))
+    assert e.db.get_draft(d.id).status == "skipped"
+    e.db.update_contact(CID, mode="auto")
+    await incoming(e, "are you there?")
+    await settle(e)
+    assert len(e.bot.to_contact()) == 1
+    assert e.bot.reads == []
+
+
+async def test_mark_read_failure_never_blocks_and_warns_once(env):
+    e = env
+    e.bot.fail_read = RuntimeError("Bad Request: BOT_ACCESS_FORBIDDEN, not enough rights")
+    for _ in range(2):
+        d = await make_pending(e)
+        cq = FakeCQ(f"d:send:{d.id}")
+        await e.dm.on_callback(cq)
+        assert cq.answers == ["Sent"] and e.db.get_draft(d.id).status == "sent"
+    warns = [s for s in e.bot.to_owner() if "Read messages" in s["text"]]
+    assert len(warns) == 1
+    e.bot.fail_read = None
+    d = await make_pending(e)
+    await e.dm.on_callback(FakeCQ(f"d:skip:{d.id}"))
+    assert e.db.kv_get("noreadrights") is None
 
 
 async def test_regen_callback_edits_same_dm(env):
