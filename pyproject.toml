@@ -1,6 +1,6 @@
 [project]
 name = "tg-secretary"
-version = "0.2.0"
+version = "0.2.1"
 description = "Never miss a Telegram message again: a private AI secretary that drafts replies to your Telegram chats with a local LLM and remembers every conversation"
 readme = "README.md"
 license = "MIT"
