@@ -26,6 +26,7 @@ Start with `/status` in the bot chat and the log (`<data_dir>/logs/secretary.log
 | PC freezes for a few minutes when PolyStrata starts | Normal while the model loads (1–3 minutes). Don't close the window. |
 | First draft after a pause is slow | The model "warms up" (30–60 s). Keep `timeout = 180`; later drafts are faster. Keep `enable_thinking = false`. |
 | Agent lag keeps growing | hermes-agent is not running or failing: see [agent/HERMES_SETUP.md](../agent/HERMES_SETUP.md). |
+| A KB pass never finishes; the model server repeats the same requests for hours | An old skill that makes the agent read the whole journal, so the context overflows and Hermes keeps dropping what it read. Cancel the run in Hermes, then copy the current skill and `kb_pass.py` again and set up the gate: [agent/HERMES_SETUP.md](../agent/HERMES_SETUP.md), "Save GPU time and tokens". |
 
 ## FAQ
 

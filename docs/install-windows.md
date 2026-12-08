@@ -273,6 +273,10 @@ What happens:
 
 What changed in each version: [CHANGELOG.md](../CHANGELOG.md).
 
+**If you use Hermes (step 9):** the update does not touch Hermes' copy of the skill. When the release
+notes mention the KB agent, copy the skill files and the gate script again as described in
+[agent/HERMES_SETUP.md](../agent/HERMES_SETUP.md) (steps 2–3 and "Save GPU time and tokens").
+
 ## Backups
 
 Your data is in `C:\secretary\data`. To back it up, see [Backups](deployment.md#backups) (a nightly

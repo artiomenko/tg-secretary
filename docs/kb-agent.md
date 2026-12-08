@@ -72,5 +72,8 @@ Any capable agent that can read and write files and call an LLM can do the job b
 python scripts/validate_kb.py <data_dir>
 ```
 
-`scripts/kb_pass.py` wraps a pass for the agent: it takes a lock, regenerates `TOPICS.md`, validates
-and writes the cursor.
+`scripts/kb_pass.py` wraps a pass for the agent: `begin` takes a lock and prints a work list (at
+most 60 events per pass) with the cursor, `messages` gives the agent only the messages it needs, a
+page at a time, and `finish` regenerates `TOPICS.md`, validates and writes the cursor. `pending`
+(and the stdlib-only `scripts/kb_gate.py` for Hermes) tells a scheduler whether a pass has work, so
+idle passes never start the model.

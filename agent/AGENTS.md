@@ -147,9 +147,21 @@ always equal the card's frontmatter value.
 
 Let `NOW` be the current local time with UTC offset. Work through the steps in order.
 
+**Keep the context small.** With a terminal, `KB_PASS` does steps 1–3 and hands you the
+input of step 4 already parsed and filtered: `begin` prints a **work list** (one block per
+contact or imported chat, each with the exact `KB_PASS messages …` command to run) and the
+cursor `CURSOR C=<n>`; `messages` prints only the messages you need, a page at a time. Then
+you never read `journal.jsonl` or `history/` files yourself, never grep or print a whole
+file, and a pass stays small however long the journal gets. `begin` takes at most 60 new
+events per pass (`--max-events`); the rest wait for the next passes. On `MORE:` from
+`messages`, write what you learned from that page (update the card or topic) before
+fetching the next one. The steps below describe what the helper does, for an agent without
+a terminal (*manual fallback*) and for checking its work.
+
 **Step 0 — lock.** Run `KB_PASS begin DATA_DIR` (add `--now <ISO time>` whenever you were
 told to assume a time; the same for every later `KB_PASS` call). Exit code 0 (`LOCKED …
-journal_seq=N`) → continue with step 2. Exit code 3 (`BUSY`) or 4 (`NOTHING TO DO`, the lock
+journal_seq=N`, then the work list and `CURSOR C=<n>`) → continue with step 4, using the
+work list instead of steps 2–3. Exit code 3 (`BUSY`) or 4 (`NOTHING TO DO`, the lock
 is already released) → stop immediately, write nothing, report that line. Exit code 1 →
 stop and report the error. `begin` also does step 1's version check.
 
@@ -200,7 +212,11 @@ skipped, and neither makes a contact active. Group all other new events by
    with the remaining (live) events of the batch.
    **Name changes.** For a `rename` event set `name` to the new display name and add the old
    name to `aliases` (no duplicates). `mode_change` events need no KB change.
-3. **Which history to read.** Collect the distinct `file` values of this contact's
+3. **Which history to read.** With a terminal: run the work list's `new messages`
+   command (`KB_PASS messages DATA_DIR S --after <st> --upto <id>`) and, if listed, its
+   `corrections` command (`--ids …`); they print exactly the messages of 4.4–4.5, already
+   parsed, and end with `END. Highest id in this range (deleted included): X` for 4.7.
+   *Manual fallback:* collect the distinct `file` values of this contact's
    `new`/`edit`/`delete` events in the batch. Read those files completely, in month order
    (`YYYY-MM.md` sorts correctly). If the batch has no `file` values (e.g. only a
    `sync_request`) or `st` is 0 and older months exist, also read the other month files in
@@ -227,7 +243,8 @@ skipped, and neither makes a contact active. Group all other new events by
 6. **Update the card** using section 4 (extraction rules): Key facts, Open items, Summary,
    Recent, `topics`, `tags`, `aliases`.
 7. **Advance the contact cursor.** `summarized_through = max(st, highest message id that
-   appears in the files you read, including deleted ids)`. Set `updated` to today's date.
+   appears in the files you read, including deleted ids)` — with `KB_PASS messages`, the `X`
+   of its `END.` line. Set `updated` to today's date.
 8. **Write the card atomically.** Immediately before writing, re-read the file: if it
    changed since step 1 (the owner edited it), redo this contact from step 1. The
    `## Profile` section in what you write must be the exact bytes from the file you just
@@ -247,8 +264,8 @@ the recent window**:
    and add the topic slug to the card's `topics`. Do not add that topic content twice below.
 1. If `recent_from` is null: summarize nothing from the import. Just set
    `st = max(st, M)` (create the card from the template if missing).
-2. Otherwise read only the files listed in `files` whose month is ≥ the month of
-   `recent_from`, and select the surviving messages with `F ≤ id ≤ M` and date ≥ `recent_from`.
+2. Otherwise run the work list's `import` command (it does this filtering), or manually:
+   read only the files listed in `files` whose month is ≥ the month of `recent_from`, and select the surviving messages with `F ≤ id ≤ M` and date ≥ `recent_from`.
    Treat them like *new messages* in step 4.5–4.6: Key facts, Open items (only those not already
    resolved later in the window), Summary, Recent, tags, aliases, and topics (section 5, from
    this window only).
@@ -276,7 +293,8 @@ not yet linked to a contact:
 "file":…,"msg":M,"first_msg":F,"recent_from":"YYYY-MM-DD","files":["history/_import/<key>/2026-10.md", …]}`.
 This is how the KB gets topics for all active conversations at once (quick onboarding).
 
-1. Read only the listed `files`, only lines with `F ≤ id ≤ M` dated ≥ `recent_from`. This is
+1. Run the work list's `import_pending` command, or manually: read only the listed `files`,
+   only lines with `F ≤ id ≤ M` dated ≥ `recent_from`. This is
    the only time you may read `history/_import/`. `Me` is the owner; any other author is the
    chat's person (call them by the event `name`).
 2. Do **not** create a card (there is no contact id). Use the window only for **topics**
@@ -302,8 +320,8 @@ then journals one event per chat that has messages in that period:
 "files":["history/<id>/2025-01.md", …]}` (`files` are under `history/_import/<key>/` when
 `contact` is `""`).
 
-1. Read only the listed `files`, only lines with `F ≤ id ≤ M` dated from `period_from` to
-   `period_to` (both inclusive). Do not read anything outside that period for this event.
+1. Run the work list's `import_topics` command, or manually: read only the listed `files`,
+   only lines with `F ≤ id ≤ M` dated from `period_from` to `period_to` (both inclusive). Do not read anything outside that period for this event.
 2. Use the window **only for topics** (section 5): reuse an existing topic when it fits,
    otherwise create one when its related messages in the window reach `T`.
    - `contact` is an id `S`: add `S` to the topic's `contacts`, Timeline
@@ -326,7 +344,7 @@ that each of those cards lists the topic in `topics`. Timeline lines name the co
 display name; `contacts` lists ids. Set `updated` to today's date when
 anything changed. Write atomically.
 
-**Step 6 — finish.** Run `KB_PASS finish DATA_DIR --journal-seq C`. It normalizes topic
+**Step 6 — finish.** Run `KB_PASS finish DATA_DIR --journal-seq C` (`C` as `begin` printed it). It normalizes topic
 `contacts` to plain ids, adds missing topic links to cards, regenerates `kb/TOPICS.md`, and
 validates the whole KB together with the new cursor (all of section 10 that a program can
 check). Then:

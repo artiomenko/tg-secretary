@@ -5,6 +5,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- KB agent: a maintenance pass stays small. `kb_pass.py begin` now prints a work list (one block per
+  contact, with the exact command to run) and the cursor, taking at most 60 events that need work per
+  pass, so a backlog drains over several passes. The new `kb_pass.py messages` hands the agent only the
+  messages it needs, already parsed, a page at a time; the agent no longer reads `journal.jsonl` or
+  history files. Before, a large backlog could fill the model context and the pass could loop for hours.
+- KB agent: a contact whose card was never written after an import now gets only the import's recent
+  window, not the whole imported history.
+- KB agent: the skill is shorter (it no longer reads all of AGENTS.md on every pass) and works one
+  contact at a time.
+- KB agent: new `scripts/kb_gate.py` lets Hermes skip a pass without calling the model when there is
+  nothing new, and `kb_pass.py pending` gives the same answer for other schedulers.
+- **Action needed** (if you use Hermes): updating the bot does not update the Hermes copy of the skill.
+  Copy `SKILL.md`, `AGENTS.md`, `kb_pass.py` and `validate_kb.py` again and install the gate, as in
+  [agent/HERMES_SETUP.md](agent/HERMES_SETUP.md) steps 2–3 and "Save GPU time and tokens".
+
 ## [0.2.0] - 2026-12-08
 
 - Drafts: Send, Edit-and-send and Skip now mark the contact's chat as read in Telegram, up to their

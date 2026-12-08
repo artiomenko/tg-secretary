@@ -2,14 +2,26 @@
 """Mechanical steps of a KB agent pass (agent/AGENTS.md section 3), so the agent only writes
 cards and topics.
 
-    python kb_pass.py begin  <data_dir> [--compaction]
-    python kb_pass.py finish <data_dir> --journal-seq <C> [--before <snapshot>]
-    python kb_pass.py finish <data_dir> --compaction
-    python kb_pass.py abort  <data_dir>
+    python kb_pass.py begin    <data_dir> [--compaction] [--max-events N]
+    python kb_pass.py messages <data_dir> <contact> [--after ID] [--upto ID] [--ids A,B]
+                               [--files F,G] [--from D] [--to D] [--max-chars N]
+    python kb_pass.py finish   <data_dir> --journal-seq <C> [--before <snapshot>]
+    python kb_pass.py finish   <data_dir> --compaction
+    python kb_pass.py abort    <data_dir>
+    python kb_pass.py pending  <data_dir>
 
-begin   takes state/agent.lock (stale after 30 minutes) and prints the cursor.
+begin   takes state/agent.lock (stale after 30 minutes), takes the next batch of at most
+        --max-events new journal events (default 60), decides which contacts are ripe and
+        prints the work list and the cursor C (AGENTS.md section 3 steps 1-3), so the agent
+        never reads journal.jsonl itself.
         Exit 0 = go on; 3 = another pass holds the lock, stop; 4 = no new journal events
         (lock already released), stop; 1 = error (lock released).
+messages prints one contact's (or one imported chat's) messages, already parsed (latest line
+        per id wins, deleted ones dropped) and filtered, at most --max-chars per call (default
+        8000); `MORE:` gives the --after for the next page. The agent never reads history
+        files itself.
+pending read-only, takes no lock: exit 0 = a pass has work, 4 = nothing to do, 3 = a pass is
+        running. For gating the scheduler so idle passes never start the LLM.
 finish  normalizes topic `contacts` to plain ids, links cards to their topics, regenerates
         kb/TOPICS.md, then validates the whole KB (validate_kb.py) together with the new
         state/agent.json. Only when that passes it writes state/agent.json and releases the
@@ -45,6 +57,11 @@ TOPICS_HEAD = ("# Topics\n"
 ID_PREFIX_RE = re.compile(r"^\s*(-?[1-9][0-9]*)\b")    # groups (CONTRACT §12) are negative
 
 EXIT_OK, EXIT_ERROR, EXIT_BUSY, EXIT_NOTHING = 0, 1, 3, 4
+MAX_EVENTS = 60          # journal events per pass: keeps one pass well inside the model context
+MAX_CHARS = 8000         # characters of messages per `messages` call
+ACTIVE = dt.timedelta(minutes=10)
+MSG_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) #m(\d+)(?: \((edited|deleted)\))?(?: (.*))?$")
+AUTHOR_RE = re.compile(r"^\*\*(.+?):\*\* ?(.*)$", re.S)
 
 
 def out(msg: str = "") -> None:
@@ -243,7 +260,7 @@ class Pass:
 
 
 # ---------------------------------------------------------------------- commands
-def cmd_begin(p: Pass, compaction: bool) -> int:
+def cmd_begin(p: Pass, compaction: bool, max_events: int = MAX_EVENTS) -> int:
     if not p.acquire():
         out("BUSY: another KB pass holds state/agent.lock (younger than 30 min). Stop now; write nothing.")
         return EXIT_BUSY
@@ -269,17 +286,261 @@ def cmd_begin(p: Pass, compaction: bool) -> int:
         p.release()
         out(f"NOTHING TO DO: no journal events after seq {seq}. Lock released; stop now.")
         return EXIT_NOTHING
-    contacts = sorted({str(e.get("contact")) for e in new if e.get("contact") and e.get("event") != "import_topics"})
-    pending = sorted({str(e.get("chat")) for e in new if e.get("event") == "import_pending"})
+    batch = take_batch(p, new, max(1, max_events))
+    contacts = sorted({str(e.get("contact")) for e in batch if e.get("contact") and e.get("event") != "import_topics"})
+    pending = sorted({str(e.get("chat")) for e in batch if e.get("event") == "import_pending"})
     topics = sorted({f"{e.get('chat')} ({e.get('period_from')}..{e.get('period_to')})"
-                     for e in new if e.get("event") == "import_topics"})
-    out(f"LOCKED. journal_seq={seq}, last journal seq={last}, new events={len(new)} "
-        f"(seq {new[0]['seq']}..{new[-1]['seq']}), contacts={', '.join(contacts) or '-'}"
+                     for e in batch if e.get("event") == "import_topics"})
+    out(f"LOCKED. journal_seq={seq}, last journal seq={last}, new events={len(new)}, this pass: {len(batch)} "
+        f"(seq {batch[0]['seq']}..{batch[-1]['seq']}), contacts={', '.join(contacts) or '-'}"
         + (f", import_pending chats={', '.join(pending)}" if pending else "")
         + (f", import_topics chats={', '.join(topics)}" if topics else ""))
-    out("Now update the cards and topics (never TOPICS.md or state/agent.json), then run:")
-    out(f"  kb_pass.py finish {p.root.as_posix()} --journal-seq <new cursor C>")
+    try:
+        work, cursor = plan_batch(p, events, new, batch)
+    except (OSError, ValueError) as e:
+        p.release()
+        out(f"ERROR: {e}")
+        return EXIT_ERROR
+    for line in work:
+        out(line)
+    if len(new) > len(batch):
+        out(f"({len(new) - len(batch)} newer events are left for the next passes; do not look at them.)")
+    out(f"CURSOR C={cursor}")
+    out("Get message text ONLY with the `messages` commands above (never read journal.jsonl or history/ files).")
+    out("Update the cards and topics (never TOPICS.md or state/agent.json), then run:")
+    out(f"  kb_pass.py finish {p.root.as_posix()} --journal-seq {cursor}")
     return EXIT_OK
+
+
+def take_batch(p: Pass, new: list[dict], max_events: int) -> list[dict]:
+    """The first new events holding at most `max_events` that need work. Events a card already
+    covers (a `new` message id <= its summarized_through) and `mode_change` cost nothing, so a
+    backlog of already summarized events is passed over in one pass."""
+    st: dict[str, int] = {}
+    for cid, (_, _, doc) in p.docs("contacts").items():
+        v = doc.meta.get("summarized_through") if doc is not None else None
+        if vk.is_int(v):
+            st[cid] = v
+    work = 0
+    for i, e in enumerate(new):
+        free = e.get("event") == "mode_change" or (
+            e.get("event") == "new" and vk.is_int(e.get("msg")) and e["msg"] <= st.get(str(e.get("contact")), -1))
+        if not free:
+            if work == max_events:
+                return new[:i]
+            work += 1
+    return new
+
+
+def month_files(files, since: str | None) -> list[str]:
+    """Event `files` whose month (file name YYYY-MM.md) is not before the month of `since`."""
+    res = [f for f in files or [] if isinstance(f, str)]
+    if since:
+        res = [f for f in res if Path(f).stem >= since[:7]]
+    return res
+
+
+def plan_batch(p: Pass, events: list[dict], new: list[dict], batch: list[dict]) -> tuple[list[str], int]:
+    """AGENTS.md section 3 steps 2-3 for `batch`: the work list (lines) and the cursor C."""
+    root = p.root.as_posix()
+    cmd = f"kb_pass.py messages {root}"
+    last_seq = batch[-1]["seq"]
+    names: dict[str, str] = {}
+    for e in events:
+        if e["seq"] > last_seq:
+            break
+        if e.get("event") in ("contact_new", "rename") and isinstance(e.get("name"), str):
+            names[str(e.get("contact"))] = e["name"]
+    cards = {cid: doc for cid, (_, _, doc) in p.docs("contacts").items()}
+
+    groups: dict[str, list[dict]] = {}
+    chats: list[dict] = []
+    for e in batch:
+        if e.get("event") in ("import_pending", "import_topics"):
+            chats.append(e)
+        elif e.get("contact"):
+            groups.setdefault(str(e["contact"]), []).append(e)
+
+    skipped: dict[str, int] = {}
+    for cid, evs in groups.items():
+        if any(e.get("event") == "sync_request" for e in evs):
+            continue
+        times = [parse_time(str(e.get("ts", ""))) for e in new
+                 if str(e.get("contact")) == cid and e.get("event") == "new"]
+        times = [t for t in times if t is not None]
+        if times and p.now - max(times) < ACTIVE:
+            skipped[cid] = min(e["seq"] for e in evs)
+    cursor = min(skipped.values()) - 1 if skipped else last_seq
+
+    lines = ["WORK (one block per contact or chat):"]
+    current: list[str] = []
+    for cid, evs in groups.items():
+        if cid in skipped:
+            continue
+        start = len(lines)
+        doc = cards.get(cid)
+        st = doc.meta.get("summarized_through") if doc is not None else None
+        st = st if vk.is_int(st) else 0
+        name = names.get(cid) or (str(doc.meta.get("name")) if doc is not None else "?")
+        lines.append(f"- contact {cid} \"{name}\": " + (f"card st={st}" if cid in cards else
+                     "no card yet: create it from templates/contact.md (st=0)"))
+        for e in evs:
+            if e.get("event") == "rename":
+                lines.append(f"  rename -> name \"{e.get('name')}\" (old name goes into aliases)")
+        imports = [e for e in evs if e.get("event") == "import"]
+        if cid not in cards and not imports:
+            # A card that was never written: its import (before the cursor) still bounds what to read.
+            earlier = [e for e in events if e["seq"] < batch[0]["seq"] and e.get("event") == "import"
+                       and str(e.get("contact")) == cid]
+            imports = earlier[-1:]
+        for e in imports:
+            f, m, rf = e.get("first_msg"), e.get("msg"), e.get("recent_from")
+            if e.get("chat"):
+                lines.append(f"  import: chat key {e['chat']} becomes this contact in topics (AGENTS 3a step 0)")
+            if not vk.is_int(m) or not vk.is_int(f):
+                continue
+            if rf is None:
+                lines.append(f"  import (seq {e['seq']}): no recent window; summarize nothing, set st = max(st, {m})")
+            else:
+                note = " (background only: st is already past it, AGENTS 3a step 4)" if st > m else ""
+                files = ",".join(month_files(e.get("files"), rf))
+                lines.append(f"  import (seq {e['seq']}){note}: {cmd} {cid} --files {files} --after {f - 1} "
+                             f"--upto {m} --from {rf}   then st = max(st, {m})")
+            st = max(st, m)
+        msgs = [e for e in evs if e.get("event") in ("new", "edit", "delete") and vk.is_int(e.get("msg"))]
+        corr = sorted({e["msg"] for e in msgs if e.get("event") != "new" and e["msg"] <= st})
+        upto = max((e["msg"] for e in msgs if e["msg"] > st), default=None)
+        if upto is not None:
+            lines.append(f"  new messages: {cmd} {cid} --after {st} --upto {upto}")
+        elif any(e.get("event") == "sync_request" for e in evs):
+            lines.append(f"  sync request: {cmd} {cid} --after {st}")
+        if corr:
+            lines.append(f"  corrections (edited/deleted ids <= st, AGENTS 4.5): {cmd} {cid} "
+                         f"--ids {','.join(map(str, corr))}")
+        if len(lines) == start + 1 and cid in cards:
+            lines.pop()                       # the card already covers these events
+            current.append(cid)
+    for e in chats:
+        f, m = e.get("first_msg"), e.get("msg")
+        if not vk.is_int(m) or not vk.is_int(f):
+            continue
+        key, nm = e.get("chat"), e.get("name")
+        if e.get("event") == "import_pending":
+            files = ",".join(month_files(e.get("files"), e.get("recent_from")))
+            lines.append(f"- import_pending chat {key} \"{nm}\" (topics only, AGENTS 3b): {cmd} _import/{key} "
+                         f"--files {files} --after {f - 1} --upto {m} --from {e.get('recent_from')}")
+        else:
+            c = e.get("contact") or f"_import/{key}"
+            files = ",".join(month_files(e.get("files"), None))
+            lines.append(f"- import_topics chat {key} \"{nm}\" (topics only, AGENTS 3c): {cmd} {c} --files {files} "
+                         f"--after {f - 1} --upto {m} --from {e.get('period_from')} --to {e.get('period_to')}")
+    if current:
+        lines.append(f"Already up to date (no work): {', '.join(current)}")
+    if len(lines) == 1 or (len(lines) == 2 and current):
+        lines.append("Nothing to summarize in this batch: run finish right away.")
+    if skipped:
+        lines.append(f"SKIPPED as active (newest message < 10 min old): {', '.join(sorted(skipped))}")
+    return lines, cursor
+
+
+def cmd_messages(p: Pass, contact: str, after: int | None, upto: int | None, ids: list[int] | None,
+                 files: list[str] | None, d_from: str | None, d_to: str | None, max_chars: int) -> int:
+    if not (vk.CONTACT_ID_RE.match(contact) or re.match(r"^_import/[a-z0-9]+(?:-[a-z0-9]+)*$", contact)):
+        out(f"ERROR: {contact!r} is not a contact id or _import/<chat key>")
+        return EXIT_ERROR
+    folder = (p.root / "history" / contact).resolve()
+    if files:
+        paths = []
+        for f in files:
+            path = (p.root / f).resolve()
+            if path.parent != folder or path.suffix != ".md":
+                out(f"ERROR: {f} is not a month file of history/{contact}/")
+                return EXIT_ERROR
+            paths.append(path)
+    else:
+        paths = list(folder.glob("*.md")) if folder.is_dir() else []
+    msgs: dict[int, list | None] = {}
+    for path in sorted(paths, key=lambda x: x.name):
+        if not path.exists():
+            out(f"NOTE: {path.relative_to(p.root.resolve()).as_posix()} does not exist")
+            continue
+        cur = None
+        for line in path.read_text(encoding="utf-8").splitlines():
+            m = MSG_RE.match(line)
+            if m:
+                d, t, mid, flag, rest = m.groups()
+                cur = None if flag == "deleted" else [d, t, flag == "edited", rest or ""]
+                msgs[int(mid)] = cur
+            elif line.startswith("  ") and cur is not None:
+                cur[3] += "\n" + line
+            else:
+                cur = None
+
+    def in_range(mid: int) -> bool:
+        if ids is not None:
+            return mid in ids
+        return (after is None or mid > after) and (upto is None or mid <= upto)
+
+    chosen = [mid for mid in sorted(msgs) if in_range(mid)]
+    deleted = [mid for mid in chosen if msgs[mid] is None]
+    shown: list[str] = []
+    size, more_after = 0, None
+    for mid in chosen:
+        v = msgs[mid]
+        if v is None or (d_from and v[0] < d_from) or (d_to and v[0] > d_to):
+            continue
+        a = AUTHOR_RE.match(v[3])
+        text = f"{a.group(1)}: {a.group(2)}" if a else v[3]
+        line = f"#m{mid} {v[0]} {v[1]}{' (edited)' if v[2] else ''} {text}"
+        if shown and size + len(line) > max_chars:
+            more_after = int(shown[-1].split(" ", 1)[0][2:])
+            break
+        shown.append(line)
+        size += len(line) + 1
+    for line in shown:
+        out(line)
+    if ids is not None:
+        missing = sorted(set(ids) - set(msgs))
+        if deleted:
+            out(f"DELETED (remove what came only from them): {', '.join(f'#m{i}' for i in deleted)}")
+        if missing:
+            out(f"NOT FOUND: {', '.join(f'#m{i}' for i in missing)}")
+        return EXIT_OK
+    gone = [i for i in deleted if more_after is None or i <= more_after]
+    if len(gone) > 20:
+        out(f"deleted, ignore: {len(gone)} messages (#m{gone[0]}..#m{gone[-1]})")
+    elif gone:
+        out(f"deleted, ignore: {', '.join(f'#m{i}' for i in gone)}")
+    if more_after is not None:
+        out(f"MORE: {len(shown)} shown. Write what you learned from them first, then run the same command "
+            f"with --after {more_after}")
+    elif not shown:
+        out("no messages in this range")
+    if more_after is None and chosen:
+        out(f"END. Highest id in this range (deleted included): {chosen[-1]}")
+    return EXIT_OK
+
+
+def cmd_pending(p: Pass) -> int:
+    if p.lock.exists():
+        try:
+            if p.lock_age() < LOCK_STALE:
+                out("BUSY: a KB pass is running")
+                return EXIT_BUSY
+        except FileNotFoundError:
+            pass
+    try:
+        seq = p.load_state().get("journal_seq", 0)
+        _, events = p.journal()
+    except (OSError, ValueError) as e:
+        out(f"ERROR: {e}")
+        return EXIT_ERROR
+    n = sum(1 for e in events if e["seq"] > seq)
+    if n:
+        out(f"PENDING: {n} new journal events after seq {seq}")
+        return EXIT_OK
+    out(f"NOTHING TO DO: no journal events after seq {seq}")
+    return EXIT_NOTHING
 
 
 def cmd_finish(p: Pass, journal_seq: int | None, compaction: bool, before: Path | None) -> int:
@@ -353,15 +614,26 @@ def main(argv: list[str] | None = None) -> int:
         pass
     ap = argparse.ArgumentParser(description="Lock, finish and validate a KB agent pass.")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("begin", "finish", "abort"):
+    for name in ("begin", "messages", "finish", "abort", "pending"):
         sp = sub.add_parser(name)
         sp.add_argument("data_dir", type=Path)
         sp.add_argument("--now", default=None, help="ISO time with offset (tests)")
         if name in ("begin", "finish"):
             sp.add_argument("--compaction", action="store_true")
+        if name == "begin":
+            sp.add_argument("--max-events", type=int, default=MAX_EVENTS)
         if name == "finish":
             sp.add_argument("--journal-seq", type=int, default=None)
             sp.add_argument("--before", type=Path, default=None)
+        if name == "messages":
+            sp.add_argument("contact", help="contact id, or _import/<chat key>")
+            sp.add_argument("--after", type=int, default=None)
+            sp.add_argument("--upto", type=int, default=None)
+            sp.add_argument("--ids", default=None, help="comma-separated message ids")
+            sp.add_argument("--files", default=None, help="comma-separated month files (data-relative)")
+            sp.add_argument("--from", dest="d_from", default=None)
+            sp.add_argument("--to", dest="d_to", default=None)
+            sp.add_argument("--max-chars", type=int, default=MAX_CHARS)
     args = ap.parse_args(argv)
 
     now = dt.datetime.now().astimezone()
@@ -374,9 +646,19 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     p = Pass(args.data_dir, now)
     if args.cmd == "begin":
-        return cmd_begin(p, args.compaction)
+        return cmd_begin(p, args.compaction, args.max_events)
     if args.cmd == "abort":
         return cmd_abort(p)
+    if args.cmd == "pending":
+        return cmd_pending(p)
+    if args.cmd == "messages":
+        try:
+            ids = [int(x) for x in args.ids.replace("#m", "").split(",") if x.strip()] if args.ids else None
+        except ValueError:
+            ap.error("--ids must be comma-separated message ids")
+        files = [f.strip() for f in args.files.split(",") if f.strip()] if args.files else None
+        return cmd_messages(p, args.contact, args.after, args.upto, ids, files, args.d_from, args.d_to,
+                            args.max_chars)
     if args.compaction == (args.journal_seq is not None):
         ap.error("finish needs exactly one of --journal-seq <C> or --compaction")
     return cmd_finish(p, args.journal_seq, args.compaction, args.before)

@@ -85,6 +85,9 @@ Recommendations:
    Copy-Item REPO\scripts\kb_pass.py       "$Dst\scripts"
    ```
 
+   After a repository update, copy `SKILL.md`, `AGENTS.md`, `validate_kb.py` and
+   `kb_pass.py` again and redo step 3: the skill and the helper must match.
+
 3. Replace the placeholders in the installed `SKILL.md` and `AGENTS.md`: `{{DATA_DIR}}` with
    the data folder and `{{KB_PASS}}` with the command that runs the pass helper — a Python
    with PyYAML (the bot's venv has it) plus the copied `kb_pass.py` (forward slashes are fine):
@@ -145,6 +148,54 @@ Then list the jobs (e.g. `hermes cron list`, verify with hermes docs) and check:
 
 Schedule syntax (natural language vs. `*/10 * * * *` style) differs between hermes
 versions — **verify with hermes docs**.
+
+### Save GPU time and tokens
+
+Every pass costs a full model prompt (the hermes system prompt, tools and the skill: tens of
+thousands of tokens, about a minute of prefill on a local GPU), even when there is nothing
+new. These settings keep that small:
+
+1. **Skip idle passes without the model.** hermes cron runs a job's pre-run `script` first;
+   a last stdout line `{"wakeAgent": false}` skips the run with no model call.
+   `scripts/kb_gate.py` prints exactly that when there are no new journal events (or a pass
+   is still running). Scripts must live in `$HERMES_HOME\scripts` (here
+   `%LOCALAPPDATA%\hermes\scripts`); the gate needs only the standard library:
+
+   ```powershell
+   $Gate = "$env:LOCALAPPDATA\hermes\scripts\secretary_kb_gate.py"
+   New-Item -ItemType Directory -Force (Split-Path $Gate) | Out-Null
+   $t = [IO.File]::ReadAllText("REPO\scripts\kb_gate.py").Replace('{{DATA_DIR}}', 'D:/secretary-data')
+   [IO.File]::WriteAllText($Gate, $t, (New-Object Text.UTF8Encoding $false))
+   python $Gate                       # prints PENDING/NOTHING TO DO and {"wakeAgent": ...}
+   ```
+
+   Then attach it to the job: from a hermes chat, *"update the cron job secretary-kb-pass:
+   script secretary_kb_gate.py"* (the `cronjob` tool's `script` field; `hermes cron edit`
+   documents `--script` only together with `--no-agent`, which would turn the agent off —
+   **verify with hermes docs**). Check with `hermes cron list` that the job shows the script
+   and still runs the agent.
+2. **Only the tools the pass needs, and less thinking.** Set the job's `enabled_toolsets`
+   to `["terminal", "file"]` (the job already loads the skill) and its `reasoning_effort` to
+   `low` (from a hermes chat: *"update the cron job secretary-kb-pass: enabled_toolsets
+   terminal, file; reasoning effort low"*). Browser, vision, image, web and the other tool
+   schemas then stay out of every prompt, and a local model with a large thinking budget
+   does not think for minutes per step. Re-creating the job drops these settings (and the
+   script): set them again.
+3. **A working compression model.** When the context fills up, hermes summarizes older
+   turns with `auxiliary.compression.model` (empty = the main model). If that model is
+   unavailable, hermes only drops old tool output, and a pass can lose its own progress and
+   loop. Point it at your local endpoint (e.g. `hermes config set
+   auxiliary.compression.model <model name>`, plus `auxiliary.compression.base_url` if
+   needed) and check that `logs/agent.log` shows no `summary_model_benched`.
+4. **Bounded runs.** `agent.max_turns` (e.g. 60) caps the tool-call turns of a run;
+   `HERMES_CRON_TIMEOUT` (seconds of inactivity, default 600) stops a stuck run. A pass
+   that stops early is safe: the lock goes stale after 30 minutes and the next pass
+   repeats the batch.
+
+The pass itself is kept small by `kb_pass.py`: `begin` takes at most 60 journal events
+(`--max-events`) and prints a work list, and `messages` hands the agent only the messages
+it needs, a page at a time. A backlog (for example after an import or downtime) drains
+over several passes instead of one huge prompt.
 
 ## 6. Restrict file access to the data folder
 
