@@ -97,6 +97,14 @@ def _stamp(m: Message, prev: Message | None) -> str:
     return f"[{m.ts:%H:%M}] "
 
 
+_LEADING_STAMPS = re.compile(r"^\s*(?:\[(?:\d{4}-\d{2}-\d{2} )?\d{1,2}:\d{2}\]\s*)+")
+
+
+def strip_stamps(text: str) -> str:
+    """Drop `[HH:MM]` / `[YYYY-MM-DD HH:MM]` prefixes a model copied from the stamped tail (see _stamp)."""
+    return _LEADING_STAMPS.sub("", text, count=1)
+
+
 def _tail_text(msgs: list[Message]) -> str:
     return "\n".join(f"[{m.ts:%Y-%m-%d %H:%M}] {m.author}: {m.text}" for m in msgs)
 
@@ -248,8 +256,6 @@ class ContextPacker:
             intro,
             "Rules:\n"
             "- Never invent facts, prices, dates, deadlines or commitments. Use only what is in the context.\n"
-            "- If you are unsure, write a short holding reply (e.g. that you will get back to them) "
-            "or ask one clarifying question.\n"
             "- Mirror the contact's language and form of address.\n"
             "- Plain text only, no markdown. Keep it short and natural.\n"
             "- Background from the knowledge base is private: never reveal information about other people.",
@@ -301,8 +307,8 @@ class ContextPacker:
         final = (f"Write the reply to {what}Output ONLY the reply text: "
                  "in the contact's language, in my style (owner profile, my example messages and the "
                  "corrections), short, plain text. "
-                 "Do not invent facts, prices, dates or commitments; if unsure, write a short holding reply "
-                 "or ask a clarifying question.")
+                 "Do not invent facts, prices, dates or commitments. "
+                 "The [time] prefixes on chat lines are for context only: never start the reply with one.")
         if tail and tail[-1].from_owner:
             final += (" Note: the last message in the chat is already mine, so only a brief follow-up "
                       "to their unanswered message may be needed.")

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from secretary.common.config import BotCfg, Paths
-from secretary.context import ContextPacker, estimate_tokens
+from secretary.context import ContextPacker, estimate_tokens, strip_stamps
 from secretary.fts import FtsIndex
 from secretary.history import HistoryLine, HistoryStore
 from secretary.store import BotDB
@@ -84,7 +84,8 @@ def test_budget_drop_order(env):
     assert not any(d.startswith("topic:") for d in p.debug["dropped"])
     assert "Tax return 2025" in p.messages[1]["content"]
     # Smaller: topics go too, before the card is trimmed
-    p2 = packer(env, budget=no_fts - full.debug["topics"]).build_reply(MARINA, NAME)
+    # (the owner block shrinks with the budget too, so leave a margin below "minus the topics")
+    p2 = packer(env, budget=no_fts - full.debug["topics"] - 60).build_reply(MARINA, NAME)
     dropped = p2.debug["dropped"]
     assert "topic:tax-return-2025" in dropped
     assert dropped.index("topic:tax-return-2025") > max(i for i, d in enumerate(dropped) if d.startswith("fts:"))
@@ -204,3 +205,19 @@ def test_reply_topic_slug_colliding_with_contact_id(env):
     assert _other_paths(p, JAMES) == []
     assert "Carter archive" in p.messages[1]["content"]               # linked topic itself is fine
     assert any(h.startswith(f"kb/topics/{JAMES}.md") for h in p.debug["fts_hits"]), p.debug
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("[00:47] Ну это уже сложный запрос.", "Ну это уже сложный запрос."),
+    ("[2026-12-08 00:47] Привет", "Привет"),
+    ("  [9:05]\n[10:05] Hi", "Hi"),
+    ("Meet at [10:05]?", "Meet at [10:05]?"),     # only a leading stamp goes
+    ("[draft] text", "[draft] text"),
+])
+def test_strip_stamps(raw, want):
+    assert strip_stamps(raw) == want
+
+
+def test_reply_instruction_forbids_stamps(env):
+    p = packer(env, budget=6000).build_reply(MARINA, NAME)
+    assert "[time] prefixes" in p.messages[-1]["content"]

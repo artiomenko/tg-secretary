@@ -633,3 +633,11 @@ async def test_recover_skips_answered_ignored_expired(env):
     dm = DraftManager(e.app, e.bot)
     assert await dm.recover() == 1
     await dm.shutdown()
+
+
+async def test_copied_timestamp_is_stripped_from_draft(env):
+    e = env
+    e.app.llm.replies = ["[00:47] Sure, Friday works."]
+    d = await make_pending(e)
+    assert d.text == "Sure, Friday works."
+    assert "[00:47]" not in e.bot.to_owner()[0]["text"]

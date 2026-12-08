@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Drafts: the reply prompt no longer tells the model to fall back to a holding reply ("I'll get back
+  to you") or a clarifying question when unsure. You review the draft anyway, so it now tries to answer.
+- Drafts: a time stamp like `[00:47]` that the model copied from the chat history is removed from the
+  start of the draft, and the prompt now tells the model not to add one.
+
 ## [0.1.2] - 2026-12-07
 
 - Bot chat: the 🗂 History topic is gone (the bot deletes it at startup). The line per handled

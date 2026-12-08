@@ -69,6 +69,7 @@ from aiogram.types import (CallbackQuery, Chat, CopyTextButton, ForceReply, Inli
                            Message, User)
 
 from .app_context import AppContext
+from .context import strip_stamps
 from .ingest import IngestResult
 from .store import Contact, Draft
 from .style import strip_media
@@ -401,7 +402,7 @@ class DraftManager:
             if m is not None:
                 extra["target"] = f"{m.author}: {m.text}"
         packed = self.app.packer.build_reply(contact.tg_id, contact.name, instruction=instruction, **extra)
-        text = (await self.app.llm.chat(packed.messages, max_tokens=REPLY_MAX_TOKENS)).strip()
+        text = strip_stamps(await self.app.llm.chat(packed.messages, max_tokens=REPLY_MAX_TOKENS)).strip()
         if not text:
             raise RuntimeError("LLM returned an empty reply")
         return text
