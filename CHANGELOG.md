@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-08
+
 - Drafts: the reply prompt no longer tells the model to fall back to a holding reply ("I'll get back
   to you") or a clarifying question when unsure. You review the draft anyway, so it now tries to answer.
 - Drafts: a time stamp like `[00:47]` that the model copied from the chat history is removed from the
